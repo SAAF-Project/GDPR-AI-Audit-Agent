@@ -46,8 +46,8 @@ class AuditPipeline:
                 result = mask_value(
                     field.value, field.field_name, field.category, MaskingLevel.FULL
                 )
-            elif field.classification == FieldClassification.REQUIRED and self._ctx.masking_level != MaskingLevel.NONE:
-                # Required fields get pseudonymized (reversible) instead of masked
+            elif field.classification == FieldClassification.REQUIRED and self._ctx.masking_level == MaskingLevel.FULL:
+                # Auditor: Required fields get pseudonymized (reversible) instead of masked
                 masked_record[field.field_name] = self._pseudonymizer.pseudonymize(field.value)
                 fields_masked += 1
                 continue
