@@ -6,7 +6,11 @@ from pathlib import Path
 
 import streamlit as st
 
-from gdpr_agent.models import AuditContext, Role
+from pydantic import ValidationError
+
+from gdpr_agent.audit_logger import AuditLogger
+from gdpr_agent.config import PSEUDONYM_KEY_ENV_VAR, get_pseudonym_key
+from gdpr_agent.models import ROLE_MASKING_MAP, AuditContext, MaskingLevel, Role
 from gdpr_agent.pipeline import AuditPipeline
 
 PURPOSES = [
@@ -34,6 +38,21 @@ def main():
     st.title("🛡️ GDPR AI Audit Agent")
     st.caption("Detect, classify, and mask PII in audit data — GDPR compliant")
 
+    # Refuse to run rather than fall back to a shared key: pseudonyms produced
+    # with a key anyone can read are reversible by anyone (GDPR Art. 4(5)).
+    if not get_pseudonym_key():
+        st.error(
+            f"No pseudonymisation key configured. Set `{PSEUDONYM_KEY_ENV_VAR}` "
+            "in your environment or `.env` file (at least 32 characters, "
+            "unique to this deployment) and restart the app."
+        )
+        st.code(
+            f'{PSEUDONYM_KEY_ENV_VAR}=$(python -c "import secrets; '
+            "print(secrets.token_urlsafe(32))\")",
+            language="bash",
+        )
+        return
+
     # --- Sidebar ---
     with st.sidebar:
         st.header("Audit Configuration")
@@ -50,6 +69,17 @@ def main():
             options=PURPOSES,
             format_func=lambda x: x.replace("_", " ").title(),
         )
+
+        # Roles that receive unmasked data must say why; the reason is written
+        # into the audit trail alongside the access.
+        justification = None
+        if ROLE_MASKING_MAP[Role(role)] == MaskingLevel.NONE:
+            st.warning("This role receives unmasked personal data.")
+            justification = st.text_area(
+                "Justification (required)",
+                placeholder="e.g. Investigating ticket INC-4417: corrupted export.",
+                help="Recorded in the audit trail against every record accessed.",
+            )
 
         st.divider()
         st.subheader("Data Source")
@@ -81,11 +111,19 @@ def main():
         return
 
     # --- Process ---
-    ctx = AuditContext(
-        role=Role(role),
-        purpose=purpose,
-        legal_basis="legitimate_interest",
-    )
+    try:
+        ctx = AuditContext(
+            role=Role(role),
+            purpose=purpose,
+            legal_basis="legitimate_interest",
+            justification=justification,
+        )
+    except ValidationError:
+        st.warning(
+            "A justification is required before unmasked data can be shown. "
+            "Enter one in the sidebar."
+        )
+        return
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         pipeline = AuditPipeline(audit_context=ctx, log_dir=Path(tmp_dir))
@@ -133,6 +171,11 @@ def main():
 
     # --- Audit Log ---
     st.subheader("Audit Trail")
+    if AuditLogger.verify_chain(audit_entries):
+        st.success("Hash chain intact — no entry has been altered or removed.")
+    else:
+        st.error("Hash chain broken — this trail has been tampered with.")
+
     for entry in audit_entries:
         with st.container():
             st.markdown(
@@ -140,7 +183,11 @@ def main():
                 f"Purpose: `{entry.purpose}` | "
                 f"Detected: {entry.fields_detected} | Masked: {entry.fields_masked}"
             )
-            st.caption(f"🕐 {entry.timestamp} — {entry.reasoning}")
+            st.caption(
+                f"🕐 {entry.timestamp} — record `{entry.record_id}` — {entry.reasoning}"
+            )
+            if entry.justification:
+                st.caption(f"⚖️ Justification: {entry.justification}")
 
     # --- Download masked data ---
     st.divider()

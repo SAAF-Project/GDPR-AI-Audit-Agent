@@ -23,6 +23,10 @@ source .venv/Scripts/activate   # Windows (Git Bash)
 # source .venv/bin/activate     # macOS/Linux
 pip install -e ".[dev]"
 
+# Generate a pseudonymisation key — required, there is no default
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+# then put it in .env as GDPR_PSEUDONYM_KEY=...
+
 # Run tests
 pytest tests/ -v
 
@@ -90,7 +94,7 @@ for entry in pipeline.get_audit_log():
 |------|----------------|-----------------|------------------|
 | **Auditor** | Pseudonymized (PSE-xxx) | Fully masked | Fully masked |
 | **DPO** | Partially masked | Partially masked | Fully masked |
-| **Admin** | Raw (with justification) | Partially masked | Fully masked |
+| **Admin** | Raw (justification required and logged) | Raw | Raw |
 
 ## Supported Audit Purposes
 
@@ -131,3 +135,56 @@ for entry in pipeline.get_audit_log():
 - Use `.env` for API keys (see `.env.example`)
 - All test data is synthetic
 - Audit logs contain no raw PII
+
+### Pseudonymisation key
+
+`GDPR_PSEUDONYM_KEY` is **required** and has no default. It must be at least 32
+characters and unique per deployment; the app and the pipeline both refuse to
+start without it.
+
+This matters because the tokens are `HMAC-SHA256(key, value)`. Anyone who knows
+the key can compute the token for a guessed value and confirm a match, so a
+shared or hardcoded key lets any holder of the source reverse every pseudonym by
+precomputation. Data that anyone can re-identify is not pseudonymised in the
+sense of GDPR Art. 4(5) — it is just obfuscated.
+
+Rotating the key changes every token, so the same data subject will no longer
+map to the same pseudonym across datasets produced before and after the change.
+
+### Re-identification
+
+The pipeline is **one-way by default**: nothing retains the original values.
+Reversal requires explicitly constructing a `PseudonymVault` and passing it in:
+
+```python
+from gdpr_agent.pseudonymizer import PseudonymVault
+
+vault = PseudonymVault()
+pipeline = AuditPipeline(audit_context=ctx, log_dir=Path("./outputs"), vault=vault)
+...
+vault.resolve(token, role=Role.DPO, justification="SAR-2026-014")
+```
+
+The vault holds the Art. 4(5) "additional information" separately from the
+tokens, checks the caller's role (auditors may not re-identify), and requires a
+stated reason. Call `vault.clear()` when the session ends.
+
+### Tamper-evident audit trail
+
+Each audit entry stores the SHA-256 hash of its predecessor, so editing or
+deleting any entry invalidates every hash after it:
+
+```python
+from gdpr_agent.audit_logger import AuditLogger
+
+AuditLogger.verify_file(pipeline.audit_log_file)   # False if the trail was altered
+```
+
+This makes the trail verifiable by a third party rather than merely written in
+append mode.
+
+### Unmasked access
+
+`Role.ADMIN` receives unmasked data, so `AuditContext` requires a
+`justification` for it and records that reason in the audit trail against every
+record accessed. Constructing an admin context without one raises.

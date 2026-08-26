@@ -1,3 +1,5 @@
+import pytest
+
 from gdpr_agent.models import (
     AuditContext,
     MaskingLevel,
@@ -37,13 +39,33 @@ def test_dpo_gets_partial_masking():
     assert ctx.masking_level == MaskingLevel.PARTIAL
 
 
-def test_admin_gets_no_masking():
-    ctx = AuditContext(
-        role=Role.ADMIN,
-        purpose="system_admin",
-        legal_basis="consent",
-    )
-    assert ctx.masking_level == MaskingLevel.NONE
+def test_admin_gets_no_masking(admin_context):
+    assert admin_context.masking_level == MaskingLevel.NONE
+
+
+def test_admin_without_justification_is_rejected():
+    """Unmasked access is otherwise an unguarded dropdown selection."""
+    with pytest.raises(ValueError, match="justification"):
+        AuditContext(
+            role=Role.ADMIN,
+            purpose="system_admin",
+            legal_basis="consent",
+        )
+
+
+def test_admin_with_token_justification_is_rejected():
+    with pytest.raises(ValueError, match="justification"):
+        AuditContext(
+            role=Role.ADMIN,
+            purpose="system_admin",
+            legal_basis="consent",
+            justification="ok",
+        )
+
+
+def test_non_admin_roles_need_no_justification():
+    ctx = AuditContext(role=Role.AUDITOR, purpose="review", legal_basis="legitimate_interest")
+    assert ctx.justification is None
 
 
 def test_pii_category_values():

@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from gdpr_agent.models import AuditContext, Role
 from gdpr_agent.pipeline import AuditPipeline
 
@@ -70,7 +72,14 @@ def test_e2e_role_comparison(sample_records, tmp_path):
     results_by_role = {}
 
     for role in [Role.AUDITOR, Role.DPO, Role.ADMIN]:
-        ctx = AuditContext(role=role, purpose="reimbursement_review", legal_basis="legitimate_interest")
+        ctx = AuditContext(
+            role=role,
+            purpose="reimbursement_review",
+            legal_basis="legitimate_interest",
+            # Only the admin path requires this, but supplying it for every
+            # role keeps the loop uniform.
+            justification="Comparing masking levels for control testing.",
+        )
         log_subdir = tmp_path / role.value
         pipeline = AuditPipeline(audit_context=ctx, log_dir=log_subdir)
         results_by_role[role] = pipeline.process_records(sample_records)
@@ -82,3 +91,56 @@ def test_e2e_role_comparison(sample_records, tmp_path):
 
     assert auditor_email != dpo_email, "Auditor and DPO should have different masking"
     assert admin_email == "hans.mueller@example.com", "Admin should see raw data"
+
+
+def test_e2e_audit_trail_is_tamper_evident(sample_records, tmp_path):
+    """The trail must be verifiable after the process that wrote it exits."""
+    from gdpr_agent.audit_logger import AuditLogger
+
+    ctx = AuditContext(
+        role=Role.AUDITOR,
+        purpose="reimbursement_review",
+        legal_basis="legitimate_interest",
+    )
+    pipeline = AuditPipeline(audit_context=ctx, log_dir=tmp_path)
+    pipeline.process_records(sample_records)
+
+    assert pipeline.verify_audit_log()
+    assert AuditLogger.verify_file(pipeline.audit_log_file)
+
+    # Rewrite one entry the way an attacker covering their tracks would.
+    lines = pipeline.audit_log_file.read_text(encoding="utf-8").splitlines()
+    tampered = json.loads(lines[0])
+    tampered["fields_masked"] = 0
+    lines[0] = json.dumps(tampered)
+    pipeline.audit_log_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    assert not AuditLogger.verify_file(pipeline.audit_log_file)
+
+
+def test_e2e_records_which_records_were_processed(sample_records, tmp_path):
+    ctx = AuditContext(
+        role=Role.AUDITOR,
+        purpose="reimbursement_review",
+        legal_basis="legitimate_interest",
+    )
+    pipeline = AuditPipeline(audit_context=ctx, log_dir=tmp_path)
+    pipeline.process_records(sample_records)
+
+    entries = pipeline.get_audit_log()
+    assert [e.record_id for e in entries] == ["RMB-001", "RMB-002"]
+    assert all(e.field_names for e in entries)
+
+
+def test_e2e_requires_a_pseudonymisation_key(sample_records, tmp_path, monkeypatch):
+    """Without a key the pipeline refuses to run rather than using a default."""
+    from gdpr_agent.config import PSEUDONYM_KEY_ENV_VAR
+
+    monkeypatch.delenv(PSEUDONYM_KEY_ENV_VAR, raising=False)
+    ctx = AuditContext(
+        role=Role.AUDITOR,
+        purpose="reimbursement_review",
+        legal_basis="legitimate_interest",
+    )
+    with pytest.raises(ValueError, match="pseudonymisation key"):
+        AuditPipeline(audit_context=ctx, log_dir=tmp_path)
