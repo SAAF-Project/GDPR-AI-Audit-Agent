@@ -68,3 +68,47 @@ def test_pipeline_pseudonymizes_required_fields(sample_records, tmp_path):
     iban_val = results[0].get("iban", "")
     assert iban_val.startswith("PSE-"), "Required fields should be pseudonymized"
     assert iban_val != "DE89370400440532013000"
+
+
+def test_pipeline_masks_pii_nested_in_objects(tmp_path):
+    ctx = AuditContext(role=Role.AUDITOR, purpose="reimbursement_review", legal_basis="legitimate_interest")
+    pipeline = AuditPipeline(audit_context=ctx, log_dir=tmp_path)
+    record = {"id": "RMB-100", "employee": {"contact": {"email": "hans@example.com"}}}
+
+    result = pipeline.process_record(record)
+
+    assert result["employee"]["contact"]["email"] != "hans@example.com"
+    assert result["id"] == "RMB-100"
+
+
+def test_pipeline_does_not_mutate_the_input_record(tmp_path):
+    ctx = AuditContext(role=Role.AUDITOR, purpose="reimbursement_review", legal_basis="legitimate_interest")
+    pipeline = AuditPipeline(audit_context=ctx, log_dir=tmp_path)
+    record = {"id": "RMB-101", "employee": {"contact": {"email": "hans@example.com"}}}
+
+    pipeline.process_record(record)
+
+    assert record["employee"]["contact"]["email"] == "hans@example.com"
+
+
+def test_pipeline_is_one_way_by_default(sample_records, tmp_path):
+    """Without a vault the pipeline retains no re-identification data."""
+    ctx = AuditContext(role=Role.AUDITOR, purpose="reimbursement_review", legal_basis="legitimate_interest")
+    pipeline = AuditPipeline(audit_context=ctx, log_dir=tmp_path)
+    pipeline.process_records(sample_records)
+
+    assert not pipeline._pseudonymizer.is_reversible
+
+
+def test_pipeline_with_vault_supports_reidentification(sample_records, tmp_path):
+    from gdpr_agent.pseudonymizer import PseudonymVault
+
+    vault = PseudonymVault()
+    ctx = AuditContext(role=Role.AUDITOR, purpose="reimbursement_review", legal_basis="legitimate_interest")
+    pipeline = AuditPipeline(audit_context=ctx, log_dir=tmp_path, vault=vault)
+    results = pipeline.process_records(sample_records)
+
+    token = results[0]["iban"]
+    assert token.startswith("PSE-")
+    restored = vault.resolve(token, role=Role.DPO, justification="SAR-2026-014")
+    assert restored == "DE89370400440532013000"
