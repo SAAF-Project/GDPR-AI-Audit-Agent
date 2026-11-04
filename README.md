@@ -13,6 +13,12 @@ Built for the **SAAF Hackathon 2** — pillars: Prompts, Tools, Regulatory, Outp
 5. **Pseudonymizes** — Required fields get reversible HMAC tokens for reproducibility
 6. **Logs everything** — immutable JSONL audit trail with chain-of-thought reasoning
 
+## Prerequisites
+
+- Python 3.11 or newer (`requires-python = ">=3.11"` in `pyproject.toml`).
+- `GDPR_PSEUDONYM_KEY` (required, at least 32 characters) in the environment or a local `.env` (see `.env.example`). Never hard-code it.
+- `ANTHROPIC_API_KEY` and `MATTERMOST_WEBHOOK_URL` are listed in `.env.example` but are not used by the current code.
+
 ## Quick Start
 
 ```bash
@@ -188,3 +194,24 @@ append mode.
 `Role.ADMIN` receives unmasked data, so `AuditContext` requires a
 `justification` for it and records that reason in the audit trail against every
 record accessed. Constructing an admin context without one raises.
+
+## Model & data residency
+
+- The current code makes **no model call**: detection, classification, masking and pseudonymisation are deterministic (regex patterns, field-name heuristics, HMAC). Data stays on the machine running the pipeline or the Streamlit app.
+- The LLM prompts in `prompts/` and the `anthropic` dependency are not wired in. TODO(owner): if a model call is added, name the model and provider and state where data is processed and retained.
+
+## Guardrails
+
+- The code runs no shell commands and contains none of the commands prohibited by SAAF `regulatory/guardrails/allowed-commands.md` (`rm`, `sudo`, `curl`, `wget`, `ssh`, `scp`, `chmod`, `chown`, `cron`, runtime `pip install`). Dependencies are installed once from `pyproject.toml`.
+
+## Limitations & human review
+
+- PII detection is pattern based: free-text fields can contain personal data that the patterns miss. A person must review masked output before it is shared or used as audit evidence.
+- Masking levels and legal-basis mappings are fixed in code and `regulatory/gdpr_legal_bases.json`; they are not legal advice. TODO(owner): confirm and add further limitations.
+- What the agent is judged against, including observability: [`AUDIT-CRITERIA.md`](AUDIT-CRITERIA.md).
+
+## License, contact & plan
+
+- License: TODO(owner): licence to be decided by Stichting SAAF.
+- Maintainer / contact: TODO(owner): name the maintainer and a contact channel.
+- Plan: [`plans/hackathon-2/robeminem94-gdpr-ai-audit-agent.md`](https://github.com/SAAF-Project/SAAF-Project/blob/main/plans/hackathon-2/robeminem94-gdpr-ai-audit-agent.md) in SAAF-Project; plan documents in this repo: `plan.md` and `PLAN-GDPR-pii-audit-agent.md`.
