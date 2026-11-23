@@ -1,0 +1,5 @@
+-r requirements.in
+pytest==8.4.2
+pytest-cov==7.0.0
+PyYAML==6.0.2
+setuptools==75.6.0

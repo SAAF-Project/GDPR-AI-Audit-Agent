@@ -1,0 +1,26 @@
+# Proposed metadata, pending an accepted maintainer and rights decision.
+name: GDPR Audit Agent
+repo: SAAF-Project/GDPR-AI-Audit-Agent
+island: governance
+maturity: building
+confirmed: false
+category: Privacy tooling
+language: Python
+depends_on: []
+tags: [pii, masking, deterministic, local-demo]
+description: Deterministic prototype that detects selected PII patterns, applies configured masking rules and writes a local hash-linked audit trail.
+mandate:
+  purpose: Prepare masked synthetic audit records for human review using existing deterministic field and role policies.
+  allowed_tools: [read_selected_json_records, read_local_policy_mapping, detect_pii_patterns, mask_fields, pseudonymize_fields, write_local_audit_trail]
+  forbidden_actions:
+    - action: change_own_config
+      rationale: Detection, role policies, keys and this declaration require a reviewed change.
+    - action: send_records_to_provider
+      rationale: The implemented processing pipeline is local and does not call a model or notification service.
+    - action: claim_legal_compliance_or_authenticated_authorization
+      rationale: Configured role values and article references are not verified identity or a legal assessment.
+    - action: execute_record_content
+      rationale: Input records are data, never commands or instructions.
+  trusted_inputs: [reviewed_code_revision, explicitly_configured_processing_context]
+  human_approval_required_for: [processing_real_personal_data, selecting_role_and_purpose_policy, enabling_reidentification_vault, sharing_outputs_or_logs]
+  evidence_policy: Record code and dependency versions with synthetic test results; masking coverage and legal applicability require separate human validation.

@@ -98,6 +98,19 @@ def iter_leaf_fields(
         yield path, value
 
 
+def _source_field_name(record: Any, path: tuple[str, ...]) -> str:
+    """Keep the owning object key when a field contains scalar/list values."""
+    current = record
+    field_name = path[-1]
+    for part in path:
+        if isinstance(current, dict):
+            field_name = part
+            current = current[part]
+        else:
+            current = current[int(part)]
+    return field_name
+
+
 def detect_pii_in_record(record: dict[str, Any]) -> list[PIIField]:
     """Detect PII fields in a single data record.
 
@@ -114,7 +127,7 @@ def detect_pii_in_record(record: dict[str, Any]) -> list[PIIField]:
         if not path or value is None:
             continue
 
-        leaf_name = path[-1]
+        leaf_name = _source_field_name(record, path)
         display_name = ".".join(path)
         str_value = str(value)
 
@@ -130,6 +143,7 @@ def detect_pii_in_record(record: dict[str, Any]) -> list[PIIField]:
                 confidence=confidence,
                 matched_patterns=matched_patterns,
                 path=list(path),
+                source_field_name=leaf_name,
             ))
             continue
 
@@ -148,6 +162,7 @@ def detect_pii_in_record(record: dict[str, Any]) -> list[PIIField]:
                 confidence=confidence,
                 matched_patterns=[],
                 path=list(path),
+                source_field_name=leaf_name,
             ))
 
     return detected

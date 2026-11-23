@@ -57,8 +57,8 @@ class AuditPipeline:
             )
 
         self._ctx = audit_context
-        self._logger = AuditLogger(log_dir=log_dir)
         self._pseudonymizer = Pseudonymizer(secret_key=key, vault=vault)
+        self._logger = AuditLogger(log_dir=log_dir)
         self._total_detected = 0
         self._total_masked = 0
         self._records_processed = 0
@@ -90,8 +90,8 @@ class AuditPipeline:
                 field.classification == FieldClassification.REQUIRED
                 and self._ctx.masking_level == MaskingLevel.FULL
             ):
-                # Auditor: Required fields get pseudonymized (reversible) rather
-                # than masked. Routed through MaskingResult like every other
+                # Auditor: Required fields get pseudonymized rather than masked.
+                # Reversal is available only with an explicit separate vault. Routed through MaskingResult like every other
                 # branch so the trail records that this field was pseudonymised
                 # and whether it can be reversed — the distinction a DPO needs.
                 result = MaskingResult(
@@ -111,13 +111,8 @@ class AuditPipeline:
                 fields_masked += 1
 
         # Log the action
-        self._total_detected += len(pii_fields)
-        self._total_masked += fields_masked
-
         record_id = record.get("id") if isinstance(record, dict) else None
         record_id = str(record_id) if record_id is not None else f"record-{self._records_processed}"
-        self._records_processed += 1
-
         self._logger.log(
             action="process_record",
             role=self._ctx.role,
@@ -131,6 +126,9 @@ class AuditPipeline:
             justification=self._ctx.justification,
         )
 
+        self._total_detected += len(pii_fields)
+        self._total_masked += fields_masked
+        self._records_processed += 1
         return masked_record
 
     def process_records(self, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -142,8 +140,12 @@ class AuditPipeline:
         return self._logger.get_entries()
 
     def verify_audit_log(self) -> bool:
-        """True if the audit chain for this session is intact."""
-        return AuditLogger.verify_chain(self._logger.get_entries())
+        """Verify the persisted trail against this session's retained checkpoint."""
+        entries = self._logger.get_entries()
+        return AuditLogger.verify_file(
+            self.audit_log_file, expected_count=len(entries),
+            expected_head=entries[-1].entry_hash if entries else None,
+        )
 
     @property
     def audit_log_file(self) -> Path:

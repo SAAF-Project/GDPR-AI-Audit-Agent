@@ -1,56 +1,51 @@
-# GDPR AI Audit Agent
+# GDPR Audit Agent — local prototype
 
-A Python-based AI agent that **detects, classifies, and masks PII** in audit data while maintaining GDPR compliance and a verifiable audit trail.
+Deterministic Python tooling for detecting selected personal-data patterns, classifying fields under a configured purpose policy, masking records, and writing a local hash-linked audit trail. Built for SAAF Hackathon 2. The historical name includes “AI”, but the current pipeline makes **no model or notification call**. It does not establish GDPR compliance or generate a DPIA.
 
-Built for the **SAAF Hackathon 2** — pillars: Prompts, Tools, Regulatory, Outputs.
+## Input, output and limits
 
-## What It Does
+Input is a JSON record/list of records and an `AuditContext` containing role, purpose and a caller-supplied legal-basis label. Detection uses regex patterns and field-name heuristics, including nested objects/lists. Output is a copied record with detected fields masked or pseudonymised, a counter summary and local JSONL processing records. The input object is not modified.
 
-1. **Detects PII** — regex patterns + field-name heuristics find emails, IBANs, names, phones, SSNs
-2. **Classifies fields** — marks each as Required, Optional, or Excessive per audit purpose
-3. **Maps legal basis** — resolves GDPR articles (Art. 5, 6, 15, 17, 22, 28, 32, 33, Chapter V)
-4. **Masks dynamically** — role-based masking (Auditor = full, DPO = partial, Admin = raw access)
-5. **Pseudonymizes** — Required fields get reversible HMAC tokens for reproducibility
-6. **Logs everything** — immutable JSONL audit trail with chain-of-thought reasoning
+The purpose/article map in `regulatory/` is an existing reference table, not a decision on lawful processing. A role value is a configuration setting, not authenticated identity. Unknown or unrecognised personal data can remain unchanged; detection is incomplete and needs human review. The supplied UI displays originals alongside output and must not be exposed as an access-control service.
 
-## Prerequisites
+| Configured role | Detected Required fields | Detected Optional fields | Detected Excessive fields |
+|---|---|---|---|
+| Auditor | HMAC tokens | Fully masked | Fully masked |
+| DPO | Partially masked | Partially masked | Fully masked |
+| Admin with justification | Unmasked | Unmasked | Fully masked |
 
-- Python 3.11 or newer (`requires-python = ">=3.11"` in `pyproject.toml`).
-- `GDPR_PSEUDONYM_KEY` (required, at least 32 characters) in the environment or a local `.env` (see `.env.example`). Never hard-code it.
-- `ANTHROPIC_API_KEY` and `MATTERMOST_WEBHOOK_URL` are listed in `.env.example` but are not used by the current code.
+The same existing field policy now applies to nested leaf names and scalar-list values, using their owning object key rather than a list index. This fixes nested `person.ssn` bypassing the Excessive rule and nested `bank.iban` missing the Required rule; it changes no legal applicability rule.
 
-## Quick Start
+## Reproducible tests
+
+Python 3.11 or newer; CI exercises 3.11 and 3.12. Work from this repository checkout because the current loader reads its `regulatory/` directory. Wheel deployment with packaged policy data is not established.
 
 ```bash
-# Clone and install
-cd GDPR
+cd GDPR-AI-Audit-Agent
 python -m venv .venv
-source .venv/Scripts/activate   # Windows (Git Bash)
-# source .venv/bin/activate     # macOS/Linux
-pip install -e ".[dev]"
-
-# Generate a pseudonymisation key — required, there is no default
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-# then put it in .env as GDPR_PSEUDONYM_KEY=...
-
-# Run tests
-pytest tests/ -v
-
-# Launch the web demo
-streamlit run app.py
+source .venv/bin/activate          # Windows Git Bash: source .venv/Scripts/activate
+python -m pip install --require-hashes -r requirements-dev.txt
+python -m pip install --no-deps --no-build-isolation -e .
+PYTHON_DOTENV_DISABLED=1 python -m pytest tests/ -q
 ```
 
-## Web Demo (Streamlit)
+Tests supply their own synthetic key and temporary log directories. `PYTHON_DOTENV_DISABLED=1` prevents reading any parent/project `.env`; CI sets it explicitly. No provider credentials or real audit data are needed. The suite covers the original pipeline, key/vault boundaries, nested masking and negative audit-trail checks. Test success is local code evidence, not independent assurance or proof that all PII is detected.
+
+`requirements.in`, `requirements-dev.in`, and `requirements-demo.in` are the direct inputs; the corresponding `.txt` files lock versions and artifact hashes. Runtime core uses Pydantic and python-dotenv. Streamlit is optional; unused `anthropic` and `requests` dependencies were removed. The historical prompt files and unused provider/webhook config names are retained but do not activate calls.
+
+Regenerate each lock with `uv pip compile INPUT.in --python-version 3.11 --universal --generate-hashes --output-file OUTPUT.txt`, review the diff, and repeat the appropriate install/tests. Hashes verify downloads, not dependency safety.
+
+## Optional local demo
+
+Use synthetic records only until processing scope, authentication, storage and rights are agreed. Generate your own key outside Git; never reuse the synthetic fixture key for real data.
 
 ```bash
-streamlit run app.py
+python -m pip install --require-hashes -r requirements-demo.txt
+export GDPR_PSEUDONYM_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
-Opens a browser UI where you can:
-- **Pick a role** (Auditor / DPO / Admin) and audit purpose
-- **Upload JSON** or use the built-in sample data
-- **See side-by-side** original vs masked data
-- **Download** masked output and audit logs
+The demo lets its operator choose a role/purpose and inspect/download both masked output and audit metadata. That dropdown is not authorization. CI runs `scripts/smoke_ui.py` with the actual Streamlit testing runtime and built-in synthetic records; this is an in-process smoke check, not browser authentication, hosted deployment or customer acceptance.
 
 ## Python API
 
@@ -59,159 +54,28 @@ from pathlib import Path
 from gdpr_agent.models import AuditContext, Role
 from gdpr_agent.pipeline import AuditPipeline
 
-# Define who is requesting and why
-ctx = AuditContext(
-    role=Role.AUDITOR,
-    purpose="reimbursement_review",
-    legal_basis="legitimate_interest",
-)
-
-# Process records
-pipeline = AuditPipeline(audit_context=ctx, log_dir=Path("./outputs"))
+context = AuditContext(role=Role.AUDITOR, purpose="reimbursement_review",
+                       legal_basis="synthetic-review-label")
+pipeline = AuditPipeline(context, Path("outputs/synthetic"))  # key from environment
 masked = pipeline.process_records([
-    {
-        "id": "RMB-001",
-        "employee_name": "Hans Mueller",
-        "email": "hans.mueller@example.com",
-        "iban": "DE89370400440532013000",
-        "amount": 245.50,
-    }
+    {"id": "synthetic-1", "employee_name": "Synthetic Person", "email": "example@example.test"}
 ])
-
-print(masked[0])
-# {'id': 'RMB-001',
-#  'employee_name': '[REDACTED]',
-#  'email': 'h***@***.com',
-#  'iban': 'PSE-a1b2c3d4e5f6',   <-- pseudonymized (reversible)
-#  'amount': 245.50}
-
-# Get summary
+assert pipeline.verify_audit_log()
 print(pipeline.get_summary())
-# {'records_processed': 1, 'total_pii_fields': 3, 'total_masked': 3, ...}
-
-# Get audit trail
-for entry in pipeline.get_audit_log():
-    print(f"{entry.action}: {entry.reasoning}")
 ```
 
-## Role-Based Masking
+## Keys, vault and evidence
 
-| Role | Required Fields | Optional Fields | Excessive Fields |
-|------|----------------|-----------------|------------------|
-| **Auditor** | Pseudonymized (PSE-xxx) | Fully masked | Fully masked |
-| **DPO** | Partially masked | Partially masked | Fully masked |
-| **Admin** | Raw (justification required and logged) | Raw | Raw |
+`GDPR_PSEUDONYM_KEY` has no default and must be at least 32 characters. Tokens use HMAC-SHA256 truncated to 128 bits; changing the key changes the tokens. They are not anonymous data. Keep keys separate from records and outputs.
 
-## Supported Audit Purposes
+The default pipeline does not retain a reverse map. An explicitly supplied `PseudonymVault` stores original values in memory and permits resolution only for its configured role values with a non-empty justification. This is not verified caller identity, an external key-management system, or a persisted re-identification audit log. Clear the vault when its session ends.
 
-| Purpose | GDPR Article |
-|---------|-------------|
-| Reimbursement Review | Art. 6(1)(f) — Legitimate Interest |
-| Compliance Check | Art. 6(1)(f) — Legitimate Interest |
-| Breach Investigation | Art. 33 — Breach Notification |
-| Deletion Verification | Art. 17 — Right to Erasure |
-| Data Access Request | Art. 15 — Right of Access |
-| Third-Party Audit | Art. 28 — Processor Obligations |
-| Retention Review | Art. 5(1)(e) — Data Retention |
-| Cross-Border Audit | Chapter V — International Transfers |
+Each logger now reserves a unique file, even for runs started in the same second. New POSIX directories/files use 0700/0600; existing parent permissions and Windows ACLs require separate checking. Metadata includes record IDs, field names, purpose and justification, which may themselves contain personal data. Protect logs as sensitive; no retention/deletion scheduler or encryption is implemented.
 
-## Project Structure
+`AuditLogger.verify_file(path)` checks a non-empty, readable, structurally valid hash chain. Missing, empty or malformed files return false. It cannot detect removal of final entries or replacement of a whole chain without a separately retained trusted checkpoint. `expected_count` and `expected_head` can check that checkpoint; `pipeline.verify_audit_log()` compares the file against its current session. No signature, immutable store or durable checkpoint service is provided. Use a trusted log path and one writer per logger; a write error aborts processing and does not increment successful-run counters. Missing or symlink-replaced log files are not recreated or written. Reconcile any partial file before restarting; writes are not transactional across a batch, and an explicit vault may already retain values from a record whose log write failed.
 
-```
-├── app.py                          # Streamlit web UI
-├── src/gdpr_agent/
-│   ├── models.py                   # Pydantic data models
-│   ├── config.py                   # PII patterns, config
-│   ├── pii_detector.py             # PII detection engine
-│   ├── field_classifier.py         # Required/Optional/Excessive
-│   ├── legal_basis_mapper.py       # GDPR article resolution
-│   ├── dynamic_masker.py           # Role-based masking
-│   ├── pseudonymizer.py            # Reversible HMAC tokenization
-│   ├── audit_logger.py             # Immutable JSONL logging
-│   └── pipeline.py                 # 4-step orchestrator
-├── prompts/                        # AI system prompts
-├── regulatory/                     # GDPR legal basis mappings
-├── tests/                          # 43 tests, 96% coverage
-└── data/                           # Synthetic sample data
-```
+## Standards and decisions still open
 
-## Security
+[AUDIT-CRITERIA.md](AUDIT-CRITERIA.md) extends the existing contribution in PR #3 with concrete tests and explicit limits. [agent.yaml](agent.yaml) describes the current prototype with `confirmed: false` and `maturity: building`; it grants no permissions or maintainer role. CI validates it with the existing Living Map validator, tests with read-only permissions and pinned Actions, and stores JUnit evidence.
 
-- Never commit real audit data, PII, or credentials
-- Use `.env` for API keys (see `.env.example`)
-- All test data is synthetic
-- Audit logs contain no raw PII
-
-### Pseudonymisation key
-
-`GDPR_PSEUDONYM_KEY` is **required** and has no default. It must be at least 32
-characters and unique per deployment; the app and the pipeline both refuse to
-start without it.
-
-This matters because the tokens are `HMAC-SHA256(key, value)`. Anyone who knows
-the key can compute the token for a guessed value and confirm a match, so a
-shared or hardcoded key lets any holder of the source reverse every pseudonym by
-precomputation. Data that anyone can re-identify is not pseudonymised in the
-sense of GDPR Art. 4(5) — it is just obfuscated.
-
-Rotating the key changes every token, so the same data subject will no longer
-map to the same pseudonym across datasets produced before and after the change.
-
-### Re-identification
-
-The pipeline is **one-way by default**: nothing retains the original values.
-Reversal requires explicitly constructing a `PseudonymVault` and passing it in:
-
-```python
-from gdpr_agent.pseudonymizer import PseudonymVault
-
-vault = PseudonymVault()
-pipeline = AuditPipeline(audit_context=ctx, log_dir=Path("./outputs"), vault=vault)
-...
-vault.resolve(token, role=Role.DPO, justification="SAR-2026-014")
-```
-
-The vault holds the Art. 4(5) "additional information" separately from the
-tokens, checks the caller's role (auditors may not re-identify), and requires a
-stated reason. Call `vault.clear()` when the session ends.
-
-### Tamper-evident audit trail
-
-Each audit entry stores the SHA-256 hash of its predecessor, so editing or
-deleting any entry invalidates every hash after it:
-
-```python
-from gdpr_agent.audit_logger import AuditLogger
-
-AuditLogger.verify_file(pipeline.audit_log_file)   # False if the trail was altered
-```
-
-This makes the trail verifiable by a third party rather than merely written in
-append mode.
-
-### Unmasked access
-
-`Role.ADMIN` receives unmasked data, so `AuditContext` requires a
-`justification` for it and records that reason in the audit trail against every
-record accessed. Constructing an admin context without one raises.
-
-## Model & data residency
-
-- The current code makes **no model call**: detection, classification, masking and pseudonymisation are deterministic (regex patterns, field-name heuristics, HMAC). Data stays on the machine running the pipeline or the Streamlit app.
-- The LLM prompts in `prompts/` and the `anthropic` dependency are not wired in. TODO(owner): if a model call is added, name the model and provider and state where data is processed and retained.
-
-## Guardrails
-
-- The code runs no shell commands and contains none of the commands prohibited by SAAF `regulatory/guardrails/allowed-commands.md` (`rm`, `sudo`, `curl`, `wget`, `ssh`, `scp`, `chmod`, `chown`, `cron`, runtime `pip install`). Dependencies are installed once from `pyproject.toml`.
-
-## Limitations & human review
-
-- PII detection is pattern based: free-text fields can contain personal data that the patterns miss. A person must review masked output before it is shared or used as audit evidence.
-- Masking levels and legal-basis mappings are fixed in code and `regulatory/gdpr_legal_bases.json`; they are not legal advice. TODO(owner): confirm and add further limitations.
-- What the agent is judged against, including observability: [`AUDIT-CRITERIA.md`](AUDIT-CRITERIA.md).
-
-## License, contact & plan
-
-- License: TODO(owner): licence to be decided by Stichting SAAF.
-- Maintainer / contact: TODO(owner): name the maintainer and a contact channel.
-- Plan: [`plans/hackathon-2/robeminem94-gdpr-ai-audit-agent.md`](https://github.com/SAAF-Project/SAAF-Project/blob/main/plans/hackathon-2/robeminem94-gdpr-ai-audit-agent.md) in SAAF-Project; plan documents in this repo: `plan.md` and `PLAN-GDPR-pii-audit-agent.md`.
+No licence file or accepted maintainer is present. Rights and ownership remain decisions to resolve before reuse or deployment; this change adds neither a licence nor CODEOWNERS. Follow the [security policy](SECURITY.md) for private reporting. The original [related plan](https://github.com/SAAF-Project/SAAF-Project/blob/main/plans/hackathon-2/robeminem94-gdpr-ai-audit-agent.md) and existing author history remain preserved.

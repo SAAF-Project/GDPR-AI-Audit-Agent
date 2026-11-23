@@ -1,7 +1,10 @@
-"""Tamper-evident audit trail with chain-of-thought logging."""
+"""Local hash-linked audit trail with deterministic processing summaries."""
 
 import hashlib
 import json
+import os
+import stat
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,10 +33,13 @@ class AuditLogger:
 
     def __init__(self, log_dir: Path):
         self._log_dir = Path(log_dir)
-        self._log_dir.mkdir(parents=True, exist_ok=True)
+        self._log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._entries: list[AuditRecord] = []
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        self._log_file = self._log_dir / f"audit_{timestamp}.jsonl"
+        self._log_file = self._log_dir / f"audit_{timestamp}_{uuid.uuid4().hex}.jsonl"
+        # Separate runs never share a chain; reserve the new file exclusively.
+        descriptor = os.open(self._log_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.close(descriptor)
 
     @property
     def log_file(self) -> Path:
@@ -69,11 +75,19 @@ class AuditLogger:
             prev_hash=prev_hash,
         )
         record.entry_hash = compute_entry_hash(record)
-        self._entries.append(record)
-
-        with open(self._log_file, "a", encoding="utf-8") as f:
+        # Append only to the reserved file: never recreate missing evidence or
+        # follow a replacement symlink. NONBLOCK also prevents a FIFO from hanging.
+        flags = os.O_WRONLY | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        if self._log_file.is_symlink():
+            raise ValueError("audit log must not be a symlink")
+        with os.fdopen(os.open(self._log_file, flags), "a", encoding="utf-8") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise ValueError("audit log must be a regular file")
+            if os.name == "posix":
+                os.fchmod(f.fileno(), 0o600)
             f.write(record.model_dump_json() + "\n")
-
+        # A failed write/close must not become a successful in-memory entry.
+        self._entries.append(record)
         return record
 
     def get_entries(self) -> list[AuditRecord]:
@@ -83,6 +97,8 @@ class AuditLogger:
     @staticmethod
     def verify_chain(entries: list[AuditRecord]) -> bool:
         """True if every entry's hash and back-link are intact."""
+        if not entries:
+            return False
         expected_prev = GENESIS_HASH
         for index, entry in enumerate(entries):
             if entry.sequence != index:
@@ -106,6 +122,23 @@ class AuditLogger:
         return entries
 
     @classmethod
-    def verify_file(cls, path: Path) -> bool:
-        """Verify a trail on disk, independently of the process that wrote it."""
-        return cls.verify_chain(cls.read_file(path))
+    def verify_file(
+        cls, path: Path, *, expected_count: int | None = None,
+        expected_head: str | None = None,
+    ) -> bool:
+        """Check a non-empty chain; optional trusted checkpoints detect truncation.
+
+        Without a separately retained count/head, deleting the final entries or
+        replacing the whole chain cannot be detected. This is not a signature.
+        """
+        try:
+            entries = cls.read_file(path)
+        except (OSError, UnicodeError, ValueError):
+            return False
+        if not cls.verify_chain(entries):
+            return False
+        if expected_count is not None and len(entries) != expected_count:
+            return False
+        if expected_head is not None and entries[-1].entry_hash != expected_head:
+            return False
+        return True

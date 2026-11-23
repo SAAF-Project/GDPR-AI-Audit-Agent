@@ -36,14 +36,17 @@ def classify_fields(
 
     for field in fields:
         updated = field.model_copy()
+        # The detector keeps both a display path and the original leaf name.
+        # Apply the existing policy to that leaf for nested records as well.
+        leaf_name = (field.source_field_name or (field.path[-1] if field.path else field.field_name)).lower()
 
-        if field.field_name.lower() in ALWAYS_EXCESSIVE_FIELDS:
+        if leaf_name in ALWAYS_EXCESSIVE_FIELDS:
             updated.classification = FieldClassification.EXCESSIVE
         elif field.category == PIICategory.SPECIAL:
             updated.classification = FieldClassification.EXCESSIVE
         elif field.category in required_map:
             required_fields = required_map[field.category]
-            if field.field_name.lower() in required_fields:
+            if leaf_name in required_fields:
                 updated.classification = FieldClassification.REQUIRED
             else:
                 updated.classification = FieldClassification.OPTIONAL
