@@ -78,4 +78,12 @@ Each logger now reserves a unique file, even for runs started in the same second
 
 [AUDIT-CRITERIA.md](AUDIT-CRITERIA.md) extends the existing contribution in PR #3 with concrete tests and explicit limits. [agent.yaml](agent.yaml) describes the current prototype with `confirmed: false` and `maturity: building`; it grants no permissions or maintainer role. CI validates it with the existing Living Map validator, tests with read-only permissions and pinned Actions, and stores JUnit evidence.
 
-No licence file or accepted maintainer is present. Rights and ownership remain decisions to resolve before reuse or deployment; this change adds neither a licence nor CODEOWNERS. Follow the [security policy](SECURITY.md) for private reporting. The original [related plan](https://github.com/SAAF-Project/SAAF-Project/blob/main/plans/hackathon-2/robeminem94-gdpr-ai-audit-agent.md) and existing author history remain preserved.
+No licence file or accepted maintainer is present. Rights and ownership remain decisions to resolve before reuse or deployment; this change adds neither a licence nor CODEOWNERS. Follow the [SAAF organization security policy](https://github.com/SAAF-Project/.github/blob/main/SECURITY.md) for private reporting. The original [related plan](https://github.com/SAAF-Project/SAAF-Project/blob/main/plans/hackathon-2/robeminem94-gdpr-ai-audit-agent.md) and existing author history remain preserved.
+
+## Security notes
+
+This is a local prototype. Roles are caller-provided settings, not authenticated identities; the Streamlit UI exposes the supplied original records to its operator. Use synthetic data until access control, processing scope, rights and retention are agreed. The pipeline does not call a provider.
+
+Treat outputs and logs as potentially identifying. Log metadata includes caller-provided record IDs, field names, purpose and justification; those values can contain personal data. New POSIX log directories/files are created with owner-only access, but this is not encrypted storage or a retention mechanism. Use a trusted directory and one writer per logger; existing parent permissions and Windows ACLs need separate verification.
+
+HMAC tokens do not anonymize records. Keep the key outside Git; the optional in-memory vault also contains originals. Review false negatives, downstream data use and re-identification controls separately. A valid hash chain alone does not prove completeness, authenticity or legal compliance.
