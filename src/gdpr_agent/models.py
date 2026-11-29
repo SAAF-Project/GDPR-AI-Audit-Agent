@@ -53,6 +53,8 @@ class PIIField(BaseModel):
     # Location of the value inside the record. Flat records leave this empty
     # and fall back to field_name; nested ones carry the full key path.
     path: list[str] = Field(default_factory=list)
+    # Owning JSON object key; list indexes are locations, not policy field names.
+    source_field_name: Optional[str] = None
 
 
 ROLE_MASKING_MAP: dict[Role, MaskingLevel] = {

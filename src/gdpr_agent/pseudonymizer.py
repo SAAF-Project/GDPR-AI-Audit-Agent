@@ -1,4 +1,4 @@
-"""Reversible pseudonymization using HMAC-based tokenization."""
+"""Deterministic HMAC tokens with an optional separate reverse vault."""
 
 import hashlib
 import hmac

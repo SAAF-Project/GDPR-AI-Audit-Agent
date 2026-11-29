@@ -1,0 +1,3 @@
+# Required by src/gdpr_agent; no model SDK or HTTP client is used.
+pydantic==2.14.3
+python-dotenv==1.2.1

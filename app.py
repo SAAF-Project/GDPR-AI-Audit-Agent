@@ -36,7 +36,7 @@ def main():
     st.set_page_config(page_title="GDPR Audit Agent", page_icon="🛡️", layout="wide")
 
     st.title("🛡️ GDPR AI Audit Agent")
-    st.caption("Detect, classify, and mask PII in audit data — GDPR compliant")
+    st.caption("Synthetic-data PII masking demo — human review required")
 
     # Refuse to run rather than fall back to a shared key: pseudonyms produced
     # with a key anyone can read are reversible by anyone (GDPR Art. 4(5)).
@@ -172,9 +172,9 @@ def main():
     # --- Audit Log ---
     st.subheader("Audit Trail")
     if AuditLogger.verify_chain(audit_entries):
-        st.success("Hash chain intact — no entry has been altered or removed.")
+        st.success("Current entries form a consistent hash chain; this does not prove completeness or authenticity.")
     else:
-        st.error("Hash chain broken — this trail has been tampered with.")
+        st.error("Audit trail is empty or inconsistent; do not rely on it.")
 
     for entry in audit_entries:
         with st.container():
