@@ -1,5 +1,7 @@
 # GDPR Audit Agent — local prototype
 
+## What it does
+
 Deterministic Python tooling for detecting selected personal-data patterns, classifying fields under a configured purpose policy, masking records, and writing a local hash-linked audit trail. Built for SAAF Hackathon 2. The historical name includes “AI”, but the current pipeline makes **no model or notification call**. It does not establish GDPR compliance or generate a DPIA.
 
 ## Input, output and limits
@@ -15,6 +17,12 @@ The purpose/article map in `regulatory/` is an existing reference table, not a d
 | Admin with justification | Unmasked | Unmasked | Fully masked |
 
 The same existing field policy now applies to nested leaf names and scalar-list values, using their owning object key rather than a list index. This fixes nested `person.ssn` bypassing the Excessive rule and nested `bank.iban` missing the Required rule; it changes no legal applicability rule.
+
+The useful output is role-dependent masking for an explicitly selected,
+synthetic purpose. A reviewer can compare the returned copy with the source
+and check the local evidence chain. A run with zero detected matches leaves
+unknown content for review. The log proves which local actions were recorded
+within the supplied checkpoint and cannot establish population completeness.
 
 ## Reproducible tests
 
@@ -60,6 +68,7 @@ pipeline = AuditPipeline(context, Path("outputs/synthetic"))  # key from environ
 masked = pipeline.process_records([
     {"id": "synthetic-1", "employee_name": "Synthetic Person", "email": "example@example.test"}
 ])
+assert masked[0]["email"] != "example@example.test"
 assert pipeline.verify_audit_log()
 print(pipeline.get_summary())
 ```
