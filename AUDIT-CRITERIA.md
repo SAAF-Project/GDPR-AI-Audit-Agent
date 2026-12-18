@@ -7,7 +7,7 @@ This extends the draft introduced in PR #3 (commit `52ce4fa694cd788ee62d1b5ddc3f
 | Repository | SAAF-Project/GDPR-AI-Audit-Agent |
 | Technical review | 2026-11-23; see exact PR head and CI run |
 | Maintainer / policy acceptance | Not confirmed |
-| Licence / reuse rights | No licence file; decision pending |
+| Licence / reuse rights | [MIT for specified contributions](LICENSE). Other rights remain separate. |
 | Runtime | Deterministic local Python; no model or notification call |
 | Validation scope | Synthetic local tests and in-process Streamlit demo; no real records or provider tests |
 
@@ -53,7 +53,7 @@ The original `test_log_contains_no_pii` checks a narrow synthetic message. It do
 
 Hash chaining detects local inconsistency; it provides no cryptographic signer identity or proof that a complete replacement is authentic. Tail removal needs a separately trusted count/head. The in-memory session checkpoint is not a durable checkpoint service. Keep one writer per logger and a trusted directory; partial-write recovery, hostile filesystem races, encryption, retention and deletion remain open.
 
-Other open boundaries: accepted owner and licence, real user authentication/authorization, incomplete PII detection (including unrecognised free text), purpose/legal-basis review, re-identification governance and audit logging, input-size/resource limits, data packaged for non-editable deployment, backup/restore and independent review. No output is audit-ready without human review.
+Other open boundaries: accepted owner and rights outside [LICENSE](LICENSE), real user authentication/authorization, incomplete PII detection (including unrecognised free text), purpose/legal-basis review, re-identification governance and audit logging, input-size/resource limits, data packaged for non-editable deployment, backup/restore and independent review. No output is audit-ready without human review.
 
 ## 4. Observability
 
