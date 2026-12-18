@@ -87,7 +87,7 @@ Each logger now reserves a unique file, even for runs started in the same second
 
 [AUDIT-CRITERIA.md](AUDIT-CRITERIA.md) extends the existing contribution in PR #3 with concrete tests and explicit limits. [agent.yaml](agent.yaml) describes the current prototype with `confirmed: false` and `maturity: building`; it grants no permissions or maintainer role. CI validates it with the existing Living Map validator, tests with read-only permissions and pinned Actions, and stores JUnit evidence.
 
-The [MIT licence](LICENSE) covers Mathijs Schouten’s own contributions. Other authors retain their rights. Maintenance ownership remains open. Follow the [SAAF organization security policy](https://github.com/SAAF-Project/.github/blob/main/SECURITY.md) for private reporting. The original [related plan](https://github.com/SAAF-Project/SAAF-Project/blob/main/plans/hackathon-2/robeminem94-gdpr-ai-audit-agent.md) and existing author history remain preserved.
+SAAF uses the [MIT licence](LICENSE) for its original work. See [coverage and exceptions](NOTICE.md) for the contributions covered here. Other authors retain their rights. Maintenance ownership remains open. Follow the [SAAF organization security policy](https://github.com/SAAF-Project/.github/blob/main/SECURITY.md) for private reporting. The original [related plan](https://github.com/SAAF-Project/SAAF-Project/blob/main/plans/hackathon-2/robeminem94-gdpr-ai-audit-agent.md) and existing author history remain preserved.
 
 ## Security notes
 
